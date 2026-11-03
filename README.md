@@ -41,10 +41,12 @@ Stop when observed. This is reactive protection, not a compositor-enforced ban
 on moving windows.
 
 The active highlight requires the owned process PID to be observed as a mapped,
-non-hidden, fullscreen Hyprland client on the selected destination. Starting,
-stopping and failures have separate tile text. All tile instances share the
-single daemon; opening a picker is not an active mirror. There is no persisted
-enabled flag and no automatic restart after an error or output change.
+non-hidden, fullscreen Hyprland client on the selected destination. The subtitle
+is always "Mirroring" or "Not mirroring". Errors appear directly in Dux's red
+error alert, without expandable details; the standard alert lasts five seconds.
+All tile instances share the single daemon; opening a picker is not an active
+mirror. There is no persisted enabled flag and no automatic restart after an
+error or output change.
 
 Changing the destination's active workspace may hide the capture window while
 the plugin remains active; active does not require the mirror's workspace to be

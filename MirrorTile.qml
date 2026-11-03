@@ -8,7 +8,7 @@ PluginComponent {
 
     ccWidgetIcon: "screen_share"
     ccWidgetPrimaryText: "Mirror"
-    ccWidgetSecondaryText: controller?.mirrorState.message ?? "Controller unavailable"
+    ccWidgetSecondaryText: ccWidgetIsActive ? "Mirroring" : "Not mirroring"
     ccWidgetIsActive: controller?.mirrorState.active ?? false
     ccWidgetIsToggle: true
     onCcWidgetToggled: controller?.toggle()

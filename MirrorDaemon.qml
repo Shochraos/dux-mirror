@@ -23,7 +23,7 @@ PluginComponent {
 
     function toggle() {
         if (!CompositorService.isHyprland) {
-            ToastService.showInfo("Mirror", "This plugin requires Hyprland.");
+            ToastService.showError("Mirroring requires Hyprland.");
             return;
         }
         engine?.toggle();
@@ -36,10 +36,12 @@ PluginComponent {
                 return Date.now();
             },
             publish: function (value) {
+                if (value.phase === "error" && (root.mirrorState.phase !== "error" || root.mirrorState.message !== value.message))
+                    ToastService.showError(value.message);
                 root.mirrorState = value;
             },
             inform: function (message) {
-                ToastService.showInfo("Mirror", message);
+                ToastService.showError(message);
             },
             query: function (ticket) {
                 if (root.queryJob)
