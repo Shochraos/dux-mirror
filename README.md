@@ -56,8 +56,8 @@ The ordinary plugin directory needs Dux Shell 2.x with the composite daemon API,
 Hyprland, `hyprctl` and `wl-mirror` on the shell's PATH. It is not installed by
 opening this repository or by entering its development shell.
 
-For a manual installation, copy the runtime files (`plugin.json`, the QML and
-JavaScript files) to the `duxMirror` directory under Dux's plugin directory,
+For a manual installation, copy `LICENSE` and the runtime files (`plugin.json`,
+the QML and JavaScript files) to the `duxMirror` directory under Dux's plugin directory,
 then enable it through Dux. See the installed Dux version's plugin documentation
 for the plugin directory and enable/add-widget steps. Do not run the QML daemon
 as a second standalone shell alongside the installed plugin.
@@ -105,11 +105,10 @@ Initial verification uses isolated QML/JavaScript fixtures with fake compositor
 responses and a harmless process in place of wl-mirror. No live capture or
 mirror is started. Nix checks are syntax and evaluation only, not package
 builds. Before deployment, test real capture, destination placement, permissions,
-scale/rotation, hotplug and Stop in the intended session. The repository is not
-installed or published.
+scale/rotation, hotplug and Stop in the intended session. The plugin has not been
+live-tested.
 
 ## License
 
-The plugin's license has not been selected. Decide it before publication.
-wl-mirror is a separate GPL-3.0-or-later dependency; its license does not grant
-permission to redistribute this plugin under guessed terms.
+This plugin is licensed under the [MIT License](LICENSE).
+wl-mirror is a separate GPL-3.0-or-later dependency and retains its own license.

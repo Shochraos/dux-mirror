@@ -35,17 +35,20 @@
                   "MirrorLogic.js"
                   "Runtime.js"
                   "README.md"
+                  "LICENSE"
                 ];
             };
             dontBuild = true;
             installPhase = ''
               mkdir -p "$out"
-              cp plugin.json *.qml *.js README.md "$out/"
+              cp plugin.json *.qml *.js README.md LICENSE "$out/"
               substituteInPlace "$out/Runtime.js" \
                 --replace-fail '"wl-mirror"' '"${pkgs.wl-mirror}/bin/wl-mirror"'
             '';
             meta = {
               description = "Fullscreen capture mirroring for Dux Shell on Hyprland";
+              homepage = "https://github.com/Shochraos/dux-mirror";
+              license = nixpkgs.lib.licenses.mit;
               platforms = systems;
             };
           };
