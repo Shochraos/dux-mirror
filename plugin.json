@@ -1,0 +1,17 @@
+{
+  "id": "duxMirror",
+  "name": "Dux Mirror",
+  "description": "Mirror one display into a fullscreen capture window on another display",
+  "version": "0.1.0",
+  "author": "Dux Mirror contributors",
+  "type": "composite",
+  "capabilities": ["daemon", "control-center"],
+  "icon": "screen_share",
+  "components": {
+    "daemon": "./MirrorDaemon.qml",
+    "widget": "./MirrorTile.qml"
+  },
+  "requires_dms": ">=2.0.0",
+  "dependencies": ["wl-mirror", "hyprctl"],
+  "permissions": ["process"]
+}
