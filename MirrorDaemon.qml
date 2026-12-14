@@ -124,7 +124,7 @@ PluginComponent {
                 deadline.start();
             }
             function finishIfComplete() {
-                if (exited && streamsOpen === 0)
+                if (!done && exited && streamsOpen === 0)
                     finish(exitCode, replyText.text.trim() || errorText.text.trim());
             }
             function finish(code, text) {
@@ -183,7 +183,11 @@ PluginComponent {
                 queryDeadline.start();
             }
             function cancel() {
+                if (done)
+                    return;
                 done = true;
+                if (root.queryJob === snapshotJob)
+                    root.queryJob = null;
                 queryDeadline.stop();
                 monitors.running = false;
                 destroy();
@@ -194,13 +198,13 @@ PluginComponent {
                 done = true;
                 queryDeadline.stop();
                 monitors.running = false;
-                root.engine?.snapshot(ticket, outputs, error);
                 if (root.queryJob === snapshotJob)
                     root.queryJob = null;
+                root.engine?.snapshot(ticket, outputs, error);
                 destroy();
             }
             function parseIfComplete() {
-                if (!exited || !streamDone)
+                if (done || !exited || !streamDone)
                     return;
                 if (exitCode !== 0) {
                     deliver([], "Could not read Hyprland displays.");
