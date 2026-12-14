@@ -44,7 +44,7 @@ PluginComponent {
             },
             query: function (ticket) {
                 if (root.queryJob)
-                    root.queryJob.destroy();
+                    root.queryJob.cancel();
                 root.queryJob = snapshotComponent.createObject(root, {
                     ticket: ticket
                 });
@@ -106,33 +106,57 @@ PluginComponent {
         onTriggered: root.engine?.tick()
     }
 
-    // One hyprctl command (eval or reload); reports its reply text to the engine once.
+    // One hyprctl command (eval or reload). Reports exit code and reply text once,
+    // after the process exited and both output streams are complete.
     Component {
         id: commandComponent
         Item {
             id: commandJob
             property int token: 0
             property bool done: false
+            property bool exited: false
+            property int exitCode: -1
+            property int streamsOpen: 2
 
             function start(argv) {
                 process.command = argv;
                 process.running = true;
                 deadline.start();
             }
+            function finishIfComplete() {
+                if (exited && streamsOpen === 0)
+                    finish(exitCode, replyText.text.trim() || errorText.text.trim());
+            }
             function finish(code, text) {
                 if (done)
                     return;
                 done = true;
                 deadline.stop();
+                process.running = false;
                 root.engine?.completed(token, code, text);
                 destroy();
             }
             Process {
                 id: process
                 stdout: StdioCollector {
-                    id: reply
+                    id: replyText
+                    onStreamFinished: {
+                        commandJob.streamsOpen--;
+                        commandJob.finishIfComplete();
+                    }
                 }
-                onExited: (exitCode, exitStatus) => commandJob.finish(exitCode, reply.text)
+                stderr: StdioCollector {
+                    id: errorText
+                    onStreamFinished: {
+                        commandJob.streamsOpen--;
+                        commandJob.finishIfComplete();
+                    }
+                }
+                onExited: (exitCode, exitStatus) => {
+                    commandJob.exitCode = exitCode;
+                    commandJob.exited = true;
+                    commandJob.finishIfComplete();
+                }
             }
             Timer {
                 id: deadline
@@ -142,30 +166,43 @@ PluginComponent {
         }
     }
 
-    // One read-only `hyprctl monitors all -j` query.
+    // One read-only `hyprctl monitors all -j` query. Delivers once, after the
+    // process exited and its output is complete.
     Component {
         id: snapshotComponent
         Item {
             id: snapshotJob
             property int ticket: 0
             property bool done: false
+            property bool exited: false
+            property bool streamDone: false
+            property int exitCode: -1
 
             function start() {
                 monitors.running = true;
                 queryDeadline.start();
+            }
+            function cancel() {
+                done = true;
+                queryDeadline.stop();
+                monitors.running = false;
+                destroy();
             }
             function deliver(outputs, error) {
                 if (done)
                     return;
                 done = true;
                 queryDeadline.stop();
+                monitors.running = false;
                 root.engine?.snapshot(ticket, outputs, error);
                 if (root.queryJob === snapshotJob)
                     root.queryJob = null;
                 destroy();
             }
-            function parse(code) {
-                if (code !== 0) {
+            function parseIfComplete() {
+                if (!exited || !streamDone)
+                    return;
+                if (exitCode !== 0) {
                     deliver([], "Could not read Hyprland displays.");
                     return;
                 }
@@ -183,8 +220,16 @@ PluginComponent {
                 command: [Runtime.hyprctlExecutable, "monitors", "all", "-j"]
                 stdout: StdioCollector {
                     id: monitorText
+                    onStreamFinished: {
+                        snapshotJob.streamDone = true;
+                        snapshotJob.parseIfComplete();
+                    }
                 }
-                onExited: (exitCode, exitStatus) => snapshotJob.parse(exitCode)
+                onExited: (exitCode, exitStatus) => {
+                    snapshotJob.exitCode = exitCode;
+                    snapshotJob.exited = true;
+                    snapshotJob.parseIfComplete();
+                }
             }
             Timer {
                 id: queryDeadline

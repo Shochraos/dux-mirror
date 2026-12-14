@@ -42,8 +42,8 @@ While mirroring:
 - Workspaces from the destination move to another display. They can stay
   there after the mirror ends.
 - The mouse cursor on the source is drawn in software.
-- Unplugging the source ends the mirror. Plugging it back in does not restart
-  it.
+- Unplugging either display ends the mirror. Plugging it back in does not
+  restart it.
 
 Turning the mirror off runs `hyprctl reload`. That reload also resets any
 other settings you changed at runtime with `hyprctl` and did not save to your

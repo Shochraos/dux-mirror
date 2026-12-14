@@ -54,6 +54,7 @@ function create(host) {
     var reloadQueued = false;
     var deadline = 0;
     var failure = "";
+    var mirrorStillSet = false;
     var disposed = false;
 
     function publish() { host.publish(Object.assign({}, state)); }
@@ -81,8 +82,9 @@ function create(host) {
     // Reloading restores the configured monitor rules, which drops the runtime mirror rule.
     function stop(message) {
         failure = message || "";
+        mirrorStillSet = false;
         deadline = host.now() + STOP_TIMEOUT;
-        request = ++sequence;
+        request = 0;
         phase("stopping", "Stopping…");
         if (command)
             reloadQueued = true;
@@ -123,17 +125,20 @@ function create(host) {
         else
             phase("choosing", "Choose source and destination");
     }
-    // A mirror vanished without Stop. If its source left, the runtime rule would
-    // re-mirror on replug, so reload; otherwise something else already reset it.
+    // A mirror vanished without Stop. If one of its displays left, the runtime rule
+    // would re-mirror on replug, so reload; otherwise something else already reset it.
     function ended(outputs) {
-        var source = outputs.find(function(o) { return o.name === state.source; });
-        if (!source || source.disabled === true)
+        var gone = [state.source, state.target].some(function(name) {
+            var output = outputs.find(function(o) { return o.name === name; });
+            return !output || output.disabled === true;
+        });
+        if (gone)
             stop("");
         else
             settle();
     }
     function snapshot(ticket, outputs, error) {
-        if (disposed || ticket !== request)
+        if (disposed || !request || ticket !== request)
             return;
         request = 0;
         var action = intent;
@@ -146,6 +151,8 @@ function create(host) {
         state.outputs = outputs.filter(usable).map(function(o) { return Object.assign({}, o, { internal: internal(o) }); });
         var mirror = observedMirror(outputs);
         if (state.phase === "stopping") {
+            if (!command && mirror)
+                mirrorStillSet = true;
             if (!command && !mirror)
                 settle(failure, !!failure);
             else
@@ -186,6 +193,7 @@ function create(host) {
         commandKind = "";
         if (reloadQueued) {
             reloadQueued = false;
+            deadline = host.now() + STOP_TIMEOUT;
             run("reload", [host.hyprctl, "reload"]);
             return;
         }
@@ -204,7 +212,7 @@ function create(host) {
             return;
         }
         if (state.phase === "choosing" || state.phase === "checking") {
-            request = ++sequence;
+            request = 0;
             settle();
             return;
         }
@@ -225,7 +233,7 @@ function create(host) {
         query("launch");
     }
     function refresh() {
-        if (!disposed && !request && state.phase !== "checking")
+        if (!disposed && !request && !command && state.phase !== "checking")
             query("refresh");
     }
     function tick() {
@@ -235,18 +243,22 @@ function create(host) {
             refresh();
         else if (state.phase === "starting")
             stop("The mirror did not start within 10 seconds.");
-        else if (!command)
+        else if (command || request)
+            return;
+        else if (mirrorStillSet)
             settle("The mirror is still set in your display configuration. Change it in display settings.", true);
+        else
+            settle("The mirror did not stop within 5 seconds.", true);
     }
     function cancel() {
         if (state.phase === "choosing") {
-            request = ++sequence;
+            request = 0;
             settle();
         }
     }
     function dispose() {
         disposed = true;
-        request = ++sequence;
+        request = 0;
     }
     publish();
     return { toggle: toggle, select: select, refresh: refresh, snapshot: snapshot, completed: completed, tick: tick, cancel: cancel, dispose: dispose };
