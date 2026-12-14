@@ -18,7 +18,6 @@ PluginComponent {
             active: false
         })
     property var engine: null
-    property var child: null
     property var queryJob: null
 
     function toggle() {
@@ -31,7 +30,7 @@ PluginComponent {
 
     Component.onCompleted: {
         engine = Logic.create({
-            executable: Runtime.mirrorExecutable,
+            hyprctl: Runtime.hyprctlExecutable,
             now: function () {
                 return Date.now();
             },
@@ -51,27 +50,18 @@ PluginComponent {
                 });
                 root.queryJob.start();
             },
-            launch: function (token, argv) {
-                root.child = mirrorComponent.createObject(root, {
-                    token: token,
-                    command: argv
-                });
-                root.child.running = true;
-            },
-            terminate: function (token) {
-                if (root.child && root.child.token === token) {
-                    root.child.running = false;
-                    killDeadline.restart();
-                }
+            run: function (token, argv) {
+                commandComponent.createObject(root, {
+                    token: token
+                }).start(argv);
             }
         });
+        // Pick up a mirror that outlived an earlier shell or plugin instance.
+        if (CompositorService.isHyprland)
+            engine.refresh();
     }
 
-    Component.onDestruction: {
-        engine?.dispose();
-        if (child && child.processId > 0)
-            child.signal(9);
-    }
+    Component.onDestruction: engine?.dispose()
 
     onMirrorStateChanged: {
         if (mirrorState.phase === "choosing" && !picker.shouldBeVisible)
@@ -88,9 +78,7 @@ PluginComponent {
     Connections {
         target: Hyprland
         function onRawEvent(event) {
-            if (event.name === "monitorremoved")
-                root.engine?.outputLost(event.data);
-            if (/^(monitor|configreloaded|openwindow|closewindow|movewindow|fullscreen|workspace|dpms)/.test(event.name))
+            if (/^(monitor|configreloaded)/.test(event.name))
                 refreshDebounce.restart();
         }
     }
@@ -106,7 +94,7 @@ PluginComponent {
         id: refreshDebounce
         interval: 100
         onTriggered: {
-            if (root.mirrorState.phase !== "idle" && root.mirrorState.phase !== "error")
+            if (CompositorService.isHyprland)
                 root.engine?.refresh();
         }
     }
@@ -114,105 +102,81 @@ PluginComponent {
     Timer {
         interval: 500
         repeat: true
-        running: root.mirrorState.phase === "starting"
+        running: root.mirrorState.phase === "starting" || root.mirrorState.phase === "stopping"
         onTriggered: root.engine?.tick()
     }
 
-    Timer {
-        interval: 5000
-        repeat: true
-        running: root.mirrorState.phase === "active" || root.mirrorState.phase === "choosing"
-        onTriggered: root.engine?.refresh()
-    }
-
-    Timer {
-        id: killDeadline
-        interval: 1500
-        onTriggered: {
-            if (root.child && root.mirrorState.phase === "stopping" && root.child.processId > 0)
-                root.child.signal(9);
-        }
-    }
-
+    // One hyprctl command (eval or reload); reports its reply text to the engine once.
     Component {
-        id: mirrorComponent
-        Process {
-            id: mirror
+        id: commandComponent
+        Item {
+            id: commandJob
             property int token: 0
-            property bool finished: false
-            property string stderrTail: ""
-            stderr: SplitParser {
-                splitMarker: ""
-                onRead: data => mirror.stderrTail = (mirror.stderrTail + data.slice(-600)).slice(-600)
+            property bool done: false
+
+            function start(argv) {
+                process.command = argv;
+                process.running = true;
+                deadline.start();
             }
-            onStarted: root.engine?.started(token, Number(processId))
-            onExited: (exitCode, exitStatus) => {
-                finished = true;
-                if (root.child === mirror)
-                    root.child = null;
-                root.engine?.exited(token, exitCode, stderrTail.trim());
+            function finish(code, text) {
+                if (done)
+                    return;
+                done = true;
+                deadline.stop();
+                root.engine?.completed(token, code, text);
                 destroy();
             }
-            onRunningChanged: {
-                if (!running && !finished)
-                    Qt.callLater(function () {
-                        if (mirror.finished || mirror.running)
-                            return;
-                        mirror.finished = true;
-                        if (root.child === mirror)
-                            root.child = null;
-                        root.engine?.failed(mirror.token);
-                        mirror.destroy();
-                    });
+            Process {
+                id: process
+                stdout: StdioCollector {
+                    id: reply
+                }
+                onExited: (exitCode, exitStatus) => commandJob.finish(exitCode, reply.text)
+            }
+            Timer {
+                id: deadline
+                interval: 3000
+                onTriggered: commandJob.finish(-1, "hyprctl did not answer within 3 seconds.")
             }
         }
     }
 
+    // One read-only `hyprctl monitors all -j` query.
     Component {
         id: snapshotComponent
         Item {
-            id: job
+            id: snapshotJob
             property int ticket: 0
-            property int completed: 0
-            property bool failed: false
+            property bool done: false
 
             function start() {
                 monitors.running = true;
-                clients.running = true;
                 queryDeadline.start();
             }
-            function finish(code) {
-                if (failed)
+            function deliver(outputs, error) {
+                if (done)
                     return;
-                if (code !== 0) {
-                    fail("Could not read Hyprland displays and clients.");
-                    return;
-                }
-                completed++;
-                if (completed !== 2)
-                    return;
+                done = true;
                 queryDeadline.stop();
-                try {
-                    const outputs = JSON.parse(monitorText.text);
-                    const windows = JSON.parse(clientText.text);
-                    if (!Array.isArray(outputs) || !Array.isArray(windows))
-                        throw new Error("Unexpected response");
-                    root.engine?.snapshot(ticket, outputs, windows, "");
-                } catch (error) {
-                    root.engine?.snapshot(ticket, [], [], "Invalid Hyprland display or client response.");
-                }
-                if (root.queryJob === job)
+                root.engine?.snapshot(ticket, outputs, error);
+                if (root.queryJob === snapshotJob)
                     root.queryJob = null;
                 destroy();
             }
-            function fail(message) {
-                if (failed)
+            function parse(code) {
+                if (code !== 0) {
+                    deliver([], "Could not read Hyprland displays.");
                     return;
-                failed = true;
-                root.engine?.snapshot(ticket, [], [], message);
-                if (root.queryJob === job)
-                    root.queryJob = null;
-                destroy();
+                }
+                try {
+                    const outputs = JSON.parse(monitorText.text);
+                    if (!Array.isArray(outputs))
+                        throw new Error("Unexpected response");
+                    deliver(outputs, "");
+                } catch (error) {
+                    deliver([], "Invalid Hyprland display response.");
+                }
             }
             Process {
                 id: monitors
@@ -220,20 +184,12 @@ PluginComponent {
                 stdout: StdioCollector {
                     id: monitorText
                 }
-                onExited: (exitCode, exitStatus) => job.finish(exitCode)
-            }
-            Process {
-                id: clients
-                command: [Runtime.hyprctlExecutable, "clients", "-j"]
-                stdout: StdioCollector {
-                    id: clientText
-                }
-                onExited: (exitCode, exitStatus) => job.finish(exitCode)
+                onExited: (exitCode, exitStatus) => snapshotJob.parse(exitCode)
             }
             Timer {
                 id: queryDeadline
                 interval: 3000
-                onTriggered: job.fail("Hyprland query timed out. Check hyprctl and the session environment.")
+                onTriggered: snapshotJob.deliver([], "Hyprland query timed out. Check hyprctl and the session environment.")
             }
         }
     }

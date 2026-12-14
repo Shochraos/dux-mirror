@@ -21,7 +21,7 @@
         {
           default = pkgs.stdenvNoCC.mkDerivation {
             pname = "dux-mirror";
-            version = "0.1.0";
+            version = "0.2.0";
             src = nixpkgs.lib.cleanSourceWith {
               src = self;
               filter =
@@ -42,11 +42,9 @@
             installPhase = ''
               mkdir -p "$out"
               cp plugin.json *.qml *.js README.md LICENSE "$out/"
-              substituteInPlace "$out/Runtime.js" \
-                --replace-fail '"wl-mirror"' '"${pkgs.wl-mirror}/bin/wl-mirror"'
             '';
             meta = {
-              description = "Fullscreen capture mirroring for Dux Shell on Hyprland";
+              description = "Native Hyprland display mirroring for Dux Shell";
               homepage = "https://github.com/Shochraos/dux-mirror";
               license = nixpkgs.lib.licenses.mit;
               platforms = systems;
@@ -59,13 +57,49 @@
         system:
         let
           pkgs = import nixpkgs { inherit system; };
+          coreutils = "${pkgs.coreutils}/bin";
+          # Builds never create store symlinks (they break on SMB shares). A plain
+          # `nix build` in the project root copies the plugin into ./result/.
+          nixWrapper = pkgs.writeShellScriptBin "nix" ''
+            set -euo pipefail
+            host_nix=
+            while IFS= read -r candidate; do
+              if [[ ! "$candidate" -ef "$0" ]]; then
+                host_nix=$candidate
+                break
+              fi
+            done < <(type -aP nix)
+            if [[ -z "$host_nix" ]]; then
+              printf 'nix wrapper: no host nix executable on PATH\n' >&2
+              exit 127
+            fi
+
+            if [[ "''${1-}" != build ]]; then
+              exec "$host_nix" "$@"
+            fi
+            shift
+            if [[ $# -gt 0 || -z "''${DUX_MIRROR_ROOT-}" || ! "$PWD" -ef "$DUX_MIRROR_ROOT" ]]; then
+              exec "$host_nix" build --no-link "$@"
+            fi
+
+            output=$("$host_nix" build --no-link --print-out-paths --quiet --option warn-dirty false)
+            if [[ ! -d "$output" ]]; then
+              printf 'nix wrapper: expected one directory output, got: %s\n' "$output" >&2
+              exit 1
+            fi
+            ${coreutils}/rm -rf -- result
+            ${coreutils}/cp -R --no-preserve=mode,ownership -- "$output" result
+          '';
         in
         {
-          default = pkgs.mkShell {
+          default = pkgs.mkShellNoCC {
             packages = [
-              pkgs.wl-mirror
+              nixWrapper
               pkgs.qt6.qtdeclarative
             ];
+            shellHook = ''
+              export DUX_MIRROR_ROOT=$PWD
+            '';
           };
         }
       );

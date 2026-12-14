@@ -45,7 +45,7 @@ DModal {
     content: DDialog {
         id: dialog
         title: "Mirror a display"
-        supportingText: "Show one display in a fullscreen capture window on another. The extended desktop stays underneath."
+        supportingText: "The source stays your desktop. The destination shows a copy of it, with black bars if the screen shapes differ."
         acceptEnabled: root.validPair
         onAccepted: root.start()
         onRejected: root.close()
@@ -53,7 +53,7 @@ DModal {
         DDropdown {
             width: parent.width
             text: "Source"
-            description: "Display to capture"
+            description: "Stays your desktop"
             options: root.sourceOptions
             currentValue: root.sourceName
             dropdownWidth: Math.max(120, width / 2)
@@ -68,7 +68,7 @@ DModal {
         DDropdown {
             width: parent.width
             text: "Destination"
-            description: "Display for the fullscreen window"
+            description: "Shows the copy. Its workspaces move to another display."
             options: root.targetOptions
             currentValue: root.targetName
             dropdownWidth: Math.max(120, width / 2)

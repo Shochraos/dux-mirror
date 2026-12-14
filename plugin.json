@@ -1,8 +1,8 @@
 {
   "id": "duxMirror",
   "name": "Dux Mirror",
-  "description": "Mirror one display into a fullscreen capture window on another display",
-  "version": "0.1.0",
+  "description": "Mirror one display onto another with Hyprland's native output mirroring",
+  "version": "0.2.0",
   "author": "Dux Mirror contributors",
   "type": "composite",
   "capabilities": ["daemon", "control-center"],
@@ -12,6 +12,6 @@
     "widget": "./MirrorTile.qml"
   },
   "requires_dms": ">=2.0.0",
-  "dependencies": ["wl-mirror", "hyprctl"],
+  "dependencies": ["hyprctl"],
   "permissions": ["process"]
 }
